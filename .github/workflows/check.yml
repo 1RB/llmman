@@ -1,0 +1,22 @@
+name: check
+on: { push: { branches: ['tmp/**'] } }
+permissions: { contents: read }
+jobs:
+  c:
+    name: ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { k: [lint, pull, unit, cli] } }
+    defaults: { run: { shell: "bash -eo pipefail {0}" } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version: '1.27.x', cache: false }
+      - run: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy && rustup default 1.101.0
+      - if: matrix.k == 'lint'
+        run: cargo fmt --all -- --check; cargo clippy --locked --all-targets -- -D warnings
+      - if: matrix.k == 'pull'
+        run: cargo test --locked --lib cmd::pull 2>&1 | tail -12
+      - if: matrix.k == 'unit'
+        run: cargo test --locked --lib --bins 2>&1 | grep -E 'test result|FAILED|panicked|^error'
+      - if: matrix.k == 'cli'
+        run: cargo test --locked --test cli 2>&1 | grep -E 'test result|FAILED|panicked|^error'
