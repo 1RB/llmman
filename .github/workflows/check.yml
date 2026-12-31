@@ -1,0 +1,21 @@
+name: check
+on: { push: { branches: ['tmp/**'] } }
+permissions: { contents: read }
+jobs:
+  c:
+    name: ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { k: [test, rules, lint] } }
+    defaults: { run: { shell: "bash -eo pipefail {0}" } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: 1RB/cloudemu, ref: 7189e03aff242d1d0bddc3cc63e4c0ef33359587, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.25" }
+      - if: matrix.k == 'test'
+        run: go vet ./providers/azure/dns ./server/azure/dns && go test -race ./providers/azure/dns ./server/azure/dns 2>&1 | tail -20 && go test ./server/azure ./providers/azure 2>&1 | tail -20
+      - if: matrix.k == 'rules'
+        run: go test ./internal/... . 2>&1 | grep -vE '^ok|no test files' | tail -60
+      - if: matrix.k == 'lint'
+        uses: golangci/golangci-lint-action@v8
+        with: { version: latest, args: "--new-from-rev=HEAD~1 ./server/azure/dns/... ./providers/azure/dns/..." }
