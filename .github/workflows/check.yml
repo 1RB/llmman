@@ -1,0 +1,30 @@
+name: check
+on: { push: { branches: ['tmp/**'] } }
+permissions: { contents: read }
+jobs:
+  c:
+    name: ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { k: [gcp, wire, rules, generate, lint] } }
+    defaults: { run: { shell: "bash -eo pipefail {0}" } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: 1RB/cloudemu, ref: c514649adb8624c4a5a6a0245cd19f6b66a52f7f, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.25" }
+      - if: matrix.k == 'gcp'
+        run: go test ./server/gcp/ ./server/gcp/compute/... ./server/gcp/vpc/... ./server/gcp/loadbalancer/... ./providers/gcp/... 2>&1 | grep -vE '^ok|no test files' | tail -80; go test -race ./server/gcp/compute/ 2>&1 | tail -5; go test ./server/gcp/ -run 'TestComputeRequestID|TestComputeOperations' -v 2>&1 | grep -E '^(---|ok|FAIL)'
+      - if: matrix.k == 'wire'
+        run: go build ./... && go vet ./server/... && go test ./server/wire/... ./services/... ./providers/operations/... ./server/ 2>&1 | grep -vE '^ok|no test files' | tail -60
+      - if: matrix.k == 'rules'
+        run: go test ./internal/... . 2>&1 | grep -vE '^ok|no test files' | tail -60
+      - if: matrix.k == 'nofix'
+        run: rm server/gcp/compute/retry.go; git checkout HEAD~1 -- internal providers services server/wire server/gcp/gcp.go server/gcp/compute; go test ./server/gcp/ -run TestComputeRequestID 2>&1 | tail -12 || true
+      - if: matrix.k == 'lint'
+        uses: golangci/golangci-lint-action@v8
+        with: { version: latest, args: "--new-from-rev=HEAD~1 ./server/... ./internal/... ./services/operations/... ./providers/operations/..." }
+      - if: matrix.k == 'generate'
+        run: go generate ./... && go run ./internal/compatgen && git status --short && git diff --exit-code
+      - if: matrix.k == 'cmd'
+        run: go test -timeout 45m ./cmd/cloudemu 2>&1 | tail -40
